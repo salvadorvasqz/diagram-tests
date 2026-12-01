@@ -8,7 +8,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import * as d3 from "d3";
 import {
   Background,
   BackgroundVariant,
@@ -25,39 +24,26 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import {
-  FlowCardContent,
+  FlowCardHtml,
   type FlowCardData,
   HANDLE_CENTER_X,
   NODE_RADIUS,
 } from "../flow/FlowCard";
-import { CARDS, EDGES } from "../flow/FlowDiagram";
+import { CARDS, EDGES, GRID_SIZE, THEME, ZOOM_LIMITS, edgeKey } from "../flow/diagramData";
+import { EdgeMenu } from "../flow/EdgeMenu";
+import { verticalLinkPath } from "../flow/geometry";
 
 type FlowCardNode = Node<{ card: FlowCardData }, "flowCard">;
 type FlowEdgeData = { highlighted: boolean };
 type FlowEdge = Edge<FlowEdgeData, "flowEdge">;
 type Menu = { x: number; y: number; id: string };
-type Point = [number, number];
-
-const linkPath = d3.linkVertical<{ source: Point; target: Point }, Point>();
 
 function FlowCardNodeView({ data }: NodeProps<FlowCardNode>) {
   const { card } = data;
   const connectorSize = NODE_RADIUS * 2;
 
   return (
-    <div
-      className="relative"
-      style={{
-        width: card.width,
-        padding: 1.5,
-        borderRadius: 4,
-        background: "linear-gradient(90deg, #8b5cf6, #ef4444)",
-        boxShadow: "0 0 12px 2px rgba(190, 24, 93, 0.45)",
-      }}
-    >
-      <div className="relative" style={{ background: "#1c1b20", borderRadius: 2.5 }}>
-        <FlowCardContent card={card} />
-      </div>
+    <FlowCardHtml card={card}>
       <Handle
         type="target"
         position={Position.Top}
@@ -79,29 +65,26 @@ function FlowCardNodeView({ data }: NodeProps<FlowCardNode>) {
           width: connectorSize,
           height: connectorSize,
           background: "transparent",
-          border: "2px solid #00d5c5",
+          border: `2px solid ${THEME.line}`,
           borderRadius: "50%",
-          boxShadow: "0 0 10px rgba(0, 213, 197, 0.55)",
+          boxShadow: `0 0 10px ${THEME.lineGlow}`,
           clipPath: "inset(50% 0 0 0)",
         }}
       >
         <span className="pointer-events-none absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#00d5c5]" />
       </Handle>
-    </div>
+    </FlowCardHtml>
   );
 }
 
 function FlowEdgeView({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<FlowEdge>) {
-  const path = linkPath({
-    source: [sourceX, sourceY],
-    target: [targetX, targetY],
-  });
+  const path = verticalLinkPath({ x: sourceX, y: sourceY }, { x: targetX, y: targetY });
   const highlighted = data?.highlighted ?? false;
 
   return (
     <g>
       <path
-        d={path ?? ""}
+        d={path}
         fill="none"
         stroke="transparent"
         strokeWidth={14}
@@ -109,13 +92,13 @@ function FlowEdgeView({ sourceX, sourceY, targetX, targetY, data }: EdgeProps<Fl
         cursor="pointer"
       />
       <path
-        d={path ?? ""}
+        d={path}
         fill="none"
-        stroke={highlighted ? "#b8fff7" : "#00d5c5"}
+        stroke={highlighted ? THEME.lineSelected : THEME.line}
         strokeWidth={highlighted ? 2.5 : 1.5}
         pointerEvents="none"
         style={{
-          filter: "drop-shadow(0 0 2px rgba(0, 213, 197, 0.55))",
+          filter: `drop-shadow(0 0 2px ${THEME.lineGlow})`,
         }}
       />
     </g>
@@ -134,7 +117,7 @@ const INITIAL_NODES: FlowCardNode[] = CARDS.map((card) => ({
 }));
 
 const INITIAL_EDGES: FlowEdge[] = EDGES.map(({ from, to }) => ({
-  id: `${from}->${to}`,
+  id: edgeKey(from, to),
   source: from,
   target: to,
   type: "flowEdge",
@@ -159,7 +142,7 @@ export default function ReactFlowDiagram() {
   const onConnect = useCallback((connection: Connection) => {
     const { source, target } = connection;
     if (!source || !target || source === target) return;
-    const id = `${source}->${target}`;
+    const id = edgeKey(source, target);
     setEdges((prev) =>
       prev.some((edge) => edge.id === id)
         ? prev
@@ -180,7 +163,7 @@ export default function ReactFlowDiagram() {
   };
 
   return (
-    <div className="h-screen w-screen">
+    <div className="h-full w-full">
       <ReactFlow
         nodes={nodes}
         edges={displayEdges}
@@ -198,47 +181,25 @@ export default function ReactFlowDiagram() {
         }}
         fitView
         fitViewOptions={{ padding: 0.05 }}
-        minZoom={0.5}
-        maxZoom={2}
+        minZoom={ZOOM_LIMITS.min}
+        maxZoom={ZOOM_LIMITS.max}
         panOnScroll={false}
         deleteKeyCode={null}
       >
         <Background
           variant={BackgroundVariant.Dots}
-          gap={28}
+          gap={GRID_SIZE}
           size={1}
-          color="rgba(255,255,255,0.09)"
+          color={THEME.dot}
         />
       </ReactFlow>
       {menu && (
-        <>
-          <button
-            type="button"
-            aria-label="Close menu"
-            tabIndex={-1}
-            className="fixed inset-0 z-10 h-full w-full cursor-default bg-transparent"
-            onClick={() => setMenu(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setMenu(null);
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu(null);
-            }}
-          />
-          <div
-            className="fixed z-20 min-w-40 rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm text-zinc-100 shadow-lg"
-            style={{ left: menu.x, top: menu.y }}
-          >
-            <button
-              type="button"
-              className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-zinc-800"
-              onClick={() => removeEdge(menu.id)}
-            >
-              Delete Edge
-            </button>
-          </div>
-        </>
+        <EdgeMenu
+          x={menu.x}
+          y={menu.y}
+          onDelete={() => removeEdge(menu.id)}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );

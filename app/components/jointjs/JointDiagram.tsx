@@ -9,19 +9,16 @@ import {
   HANDLE_CENTER_X,
   NODE_RADIUS,
 } from "../flow/FlowCard";
-import { CANVAS, CARDS, EDGES } from "../flow/FlowDiagram";
+import { EdgeMenu } from "../flow/EdgeMenu";
+import { CANVAS, CARDS, EDGES, GRID_SIZE, THEME, ZOOM_LIMITS } from "../flow/diagramData";
+import { verticalLinkPath } from "../flow/geometry";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const CARD_WIDTH = 364;
-const LINE_COLOR = "#00d5c5";
-const SELECTED_LINE_COLOR = "#b8fff7";
-const MIN_SCALE = 0.25;
-const MAX_SCALE = 2;
 
 type Menu = { x: number; y: number; id: string };
 
-function glow(color: string, blur: number, opacity: number) {
-  return { name: "dropShadow" as const, args: { dx: 0, dy: 0, blur, color, opacity } };
+function glow(color: string, blur: number) {
+  return { name: "dropShadow" as const, args: { dx: 0, dy: 0, blur, color } };
 }
 
 // Card rendered as a JointJS element. The HTML content is mounted into the
@@ -35,10 +32,10 @@ const CardElement = dia.Element.define(
         height: "calc(h)",
         rx: 4,
         ry: 4,
-        fill: "#1c1b20",
+        fill: THEME.cardBackground,
         stroke: "url(#flow-border)",
         strokeWidth: 1.5,
-        filter: glow("#be185d", 6, 0.45),
+        filter: glow(THEME.cardGlow, 6),
       },
       content: { width: "calc(w)", height: "calc(h)", overflow: "visible" },
       ring: {
@@ -47,17 +44,17 @@ const CardElement = dia.Element.define(
         refCy: "100%",
         r: NODE_RADIUS,
         fill: "none",
-        stroke: LINE_COLOR,
+        stroke: THEME.line,
         strokeWidth: 2,
         "clip-path": "url(#flow-lower-half)",
-        filter: glow(LINE_COLOR, 2, 0.55),
+        filter: glow(THEME.lineGlow, 2),
       },
       dot: {
         ref: "body",
         refCx: "50%",
         refCy: "100%",
         r: 6,
-        fill: LINE_COLOR,
+        fill: THEME.line,
         stroke: "none",
       },
       hit: {
@@ -86,12 +83,12 @@ const CardElement = dia.Element.define(
 
 function createLink() {
   return new shapes.standard.Link({
-    connector: { name: "smooth" },
+    connector: (source: dia.Point, target: dia.Point) => verticalLinkPath(source, target),
     attrs: {
       line: {
-        stroke: LINE_COLOR,
+        stroke: THEME.line,
         strokeWidth: 1.5,
-        filter: glow(LINE_COLOR, 2, 0.55),
+        filter: "url(#flow-line-glow)",
         sourceMarker: { type: "none" },
         targetMarker: { type: "none" },
       },
@@ -116,8 +113,8 @@ function addSvgDefs(svg: SVGSVGElement) {
   const gradient = document.createElementNS(SVG_NS, "linearGradient");
   gradient.id = "flow-border";
   const stops: [string, string][] = [
-    ["0%", "#8b5cf6"],
-    ["100%", "#ef4444"],
+    ["0%", THEME.cardBorderFrom],
+    ["100%", THEME.cardBorderTo],
   ];
   for (const [offset, color] of stops) {
     const stop = document.createElementNS(SVG_NS, "stop");
@@ -137,14 +134,45 @@ function addSvgDefs(svg: SVGSVGElement) {
   rect.setAttribute("height", "0.5");
   clip.appendChild(rect);
 
-  defs.append(gradient, clip);
+  // Uses the whole canvas as filter region, so thin horizontal links are not clipped.
+  const lineGlow = document.createElementNS(SVG_NS, "filter");
+  lineGlow.id = "flow-line-glow";
+  lineGlow.setAttribute("filterUnits", "userSpaceOnUse");
+  lineGlow.setAttribute("x", "0");
+  lineGlow.setAttribute("y", "0");
+  lineGlow.setAttribute("width", String(CANVAS.width));
+  lineGlow.setAttribute("height", String(CANVAS.height));
+  const shadow = document.createElementNS(SVG_NS, "feDropShadow");
+  shadow.setAttribute("dx", "0");
+  shadow.setAttribute("dy", "0");
+  shadow.setAttribute("stdDeviation", "2");
+  shadow.setAttribute("flood-color", THEME.lineGlow);
+  lineGlow.appendChild(shadow);
+
+  defs.append(gradient, clip, lineGlow);
   svg.prepend(defs);
+}
+
+function highlightLinks(graph: dia.Graph, selectedId: string | null) {
+  graph.getLinks().forEach((link) => {
+    const selected = link.id === selectedId;
+    link.attr({
+      line: {
+        stroke: selected ? THEME.lineSelected : THEME.line,
+        strokeWidth: selected ? 2.5 : 1.5,
+      },
+    });
+  });
 }
 
 export default function JointDiagram() {
   const containerRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<dia.Graph | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+
+  useEffect(() => {
+    if (graphRef.current) highlightLinks(graphRef.current, menu?.id ?? null);
+  }, [menu]);
 
   useEffect(() => {
     const parent = containerRef.current;
@@ -160,7 +188,7 @@ export default function JointDiagram() {
           new CardElement({
             id: card.id,
             position: { x: card.x, y: card.y },
-            size: { width: CARD_WIDTH, height: card.height },
+            size: { width: card.width, height: card.height },
             card,
           }),
       ),
@@ -176,12 +204,12 @@ export default function JointDiagram() {
     const paper = new dia.Paper({
       el: container,
       model: graph,
-      width: window.innerWidth,
-      height: window.innerHeight,
-      gridSize: 28,
+      width: CANVAS.width,
+      height: CANVAS.height,
+      gridSize: GRID_SIZE,
       drawGrid: {
         name: "dot",
-        args: { color: "rgba(255,255,255,0.09)", thickness: 1 },
+        args: { color: THEME.dot, thickness: 1 },
       },
       background: { color: "transparent" },
       defaultLink: () => createLink(),
@@ -199,7 +227,7 @@ export default function JointDiagram() {
     const roots = new Map<string, { host: HTMLDivElement; root: Root }>();
     const handleResize = (id: string, height: number) => {
       const cell = graph.getCell(id);
-      if (cell?.isElement()) cell.resize(CARD_WIDTH, height);
+      if (cell?.isElement()) cell.resize(cell.size().width, height);
     };
     const mountCards = () => {
       graph.getElements().forEach((element) => {
@@ -226,28 +254,10 @@ export default function JointDiagram() {
     paper.on("render:done", mountCards);
     mountCards();
 
-    const highlightLink = (id: string | null) => {
-      graph.getLinks().forEach((link) => {
-        const selected = link.id === id;
-        link.attr({
-          line: {
-            stroke: selected ? SELECTED_LINE_COLOR : LINE_COLOR,
-            strokeWidth: selected ? 2.5 : 1.5,
-          },
-        });
-      });
-    };
-    const closeMenu = () => {
-      highlightLink(null);
-      setMenu(null);
-    };
-
     paper.on("link:pointerclick", (linkView, evt) => {
-      const id = String(linkView.model.id);
-      highlightLink(id);
-      setMenu({ x: evt.clientX ?? 0, y: evt.clientY ?? 0, id });
+      setMenu({ x: evt.clientX ?? 0, y: evt.clientY ?? 0, id: String(linkView.model.id) });
     });
-    paper.on("blank:pointerclick", closeMenu);
+    paper.on("blank:pointerclick", () => setMenu(null));
 
     // Dropping a link from a connector onto a card creates the edge.
     paper.on("link:connect", (linkView) => {
@@ -285,14 +295,15 @@ export default function JointDiagram() {
     paper.on("blank:mousewheel", (evt, _x, _y, delta) => {
       evt.preventDefault();
       const { sx } = paper.scale();
-      const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, sx * (delta > 0 ? 1.1 : 0.9)));
+      const next = Math.min(ZOOM_LIMITS.max, Math.max(ZOOM_LIMITS.min, sx * (delta > 0 ? 1.1 : 0.9)));
       paper.scale(next, next);
     });
 
     // Fits the whole canvas in the window and centers it, like the SVG viewBox in FlowDiagram.
     const fit = () => {
-      const width = window.innerWidth;
-      const height = window.innerHeight;
+      const rect = parent.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
       const scale = Math.min(width / CANVAS.width, height / CANVAS.height);
       paper.setDimensions(width, height);
       paper.scale(scale, scale);
@@ -309,6 +320,7 @@ export default function JointDiagram() {
       roots.forEach(({ root }) => setTimeout(() => root.unmount(), 0));
       roots.clear();
       paper.remove();
+      container.remove();
       graphRef.current = null;
     };
   }, []);
@@ -319,37 +331,15 @@ export default function JointDiagram() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-[radial-gradient(90%_90%_at_50%_0%,#1b1030_0%,#06060a_100%)]">
-      <div ref={containerRef} />
+    <div className={`h-full w-full overflow-hidden ${THEME.backgroundClassName}`}>
+      <div ref={containerRef} className="h-full w-full" />
       {menu && (
-        <>
-          <button
-            type="button"
-            aria-label="Close menu"
-            tabIndex={-1}
-            className="fixed inset-0 z-10 h-full w-full cursor-default bg-transparent"
-            onClick={() => setMenu(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setMenu(null);
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu(null);
-            }}
-          />
-          <div
-            className="fixed z-20 min-w-40 rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm text-zinc-100 shadow-lg"
-            style={{ left: menu.x, top: menu.y }}
-          >
-            <button
-              type="button"
-              className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-zinc-800"
-              onClick={() => removeLink(menu.id)}
-            >
-              Delete Edge
-            </button>
-          </div>
-        </>
+        <EdgeMenu
+          x={menu.x}
+          y={menu.y}
+          onDelete={() => removeLink(menu.id)}
+          onClose={() => setMenu(null)}
+        />
       )}
     </div>
   );

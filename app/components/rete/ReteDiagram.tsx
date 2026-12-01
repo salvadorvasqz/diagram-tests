@@ -9,18 +9,19 @@ import {
   useState,
 } from "react";
 import { createRoot } from "react-dom/client";
-import * as d3 from "d3";
 import { ClassicPreset, GetSchemes, NodeEditor } from "rete";
 import { AreaPlugin } from "rete-area-plugin";
 import { ConnectionPlugin, Presets as ConnectionPresets } from "rete-connection-plugin";
 import { Presets, ReactArea2D, ReactPlugin, RenderEmit } from "rete-react-plugin";
 import {
-  FlowCardContent,
+  FlowCardHtml,
   type FlowCardData,
   HANDLE_CENTER_X,
   NODE_RADIUS,
 } from "../flow/FlowCard";
-import { CANVAS, CARDS, EDGES } from "../flow/FlowDiagram";
+import { CANVAS, CARDS, EDGES, GRID_SIZE, THEME } from "../flow/diagramData";
+import { EdgeMenu } from "../flow/EdgeMenu";
+import { verticalLinkPath } from "../flow/geometry";
 
 class CardNode extends ClassicPreset.Node {
   readonly card: FlowCardData;
@@ -40,7 +41,6 @@ class CardConnection extends ClassicPreset.Connection<CardNode, CardNode> {
 
 type Schemes = GetSchemes<CardNode, CardConnection>;
 type AreaExtra = ReactArea2D<Schemes>;
-type Point = [number, number];
 type Menu = { x: number; y: number; connection: CardConnection };
 type SocketRefProps = Parameters<typeof Presets.classic.RefSocket<Schemes>>[0] & {
   children?: ReactNode;
@@ -51,13 +51,11 @@ type SocketRefProps = Parameters<typeof Presets.classic.RefSocket<Schemes>>[0] &
 // but its TypeScript props do not declare children or style.
 const SocketRef = Presets.classic.RefSocket as unknown as (props: SocketRefProps) => ReactNode;
 
-const linkPath = d3.linkVertical<{ source: Point; target: Point }, Point>();
-
 const CONNECTOR_SIZE = NODE_RADIUS * 2;
 
 const DOTS_STYLE: CSSProperties = {
-  backgroundImage: "radial-gradient(rgba(255,255,255,0.09) 1px, transparent 1px)",
-  backgroundSize: "28px 28px",
+  backgroundImage: `radial-gradient(${THEME.dot} 1px, transparent 1px)`,
+  backgroundSize: `${GRID_SIZE}px ${GRID_SIZE}px`,
 };
 
 type AreaInstance = AreaPlugin<Schemes, AreaExtra>;
@@ -101,20 +99,11 @@ function createCardNodeView(area: AreaInstance, socket: ClassicPreset.Socket) {
     };
 
     return (
-      <div
-        className="relative cursor-move"
-        style={{
-          width: card.width,
-          padding: 1.5,
-          borderRadius: 4,
-          background: "linear-gradient(90deg, #8b5cf6, #ef4444)",
-          boxShadow: "0 0 12px 2px rgba(190, 24, 93, 0.45)",
-        }}
+      <FlowCardHtml
+        card={card}
+        className="cursor-move"
         onPointerDown={onPointerDown}
       >
-        <div className="relative" style={{ background: "#1c1b20", borderRadius: 2.5 }}>
-          <FlowCardContent card={card} />
-        </div>
         <SocketRef
           name="input"
           emit={emit}
@@ -151,15 +140,15 @@ function createCardNodeView(area: AreaInstance, socket: ClassicPreset.Socket) {
           <div
             className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
             style={{
-              border: "2px solid #00d5c5",
-              boxShadow: "0 0 10px rgba(0, 213, 197, 0.55)",
+              border: `2px solid ${THEME.line}`,
+              boxShadow: `0 0 10px ${THEME.lineGlow}`,
               clipPath: "inset(50% 0 0 0)",
             }}
           >
             <span className="absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#00d5c5]" />
           </div>
         </SocketRef>
-      </div>
+      </FlowCardHtml>
     );
   };
 }
@@ -173,10 +162,7 @@ function createConnectionView(onOpen: (connection: CardConnection, x: number, y:
     const { start, end } = Presets.classic.useConnection();
     if (!start || !end) return null;
 
-    const d = linkPath({
-      source: [start.x, start.y],
-      target: [end.x, end.y],
-    }) ?? "";
+    const d = verticalLinkPath({ x: start.x, y: start.y }, { x: end.x, y: end.y });
 
     // Rete's default Connection wrapper provides the SVG; this custom view replaces it, so it must render its own.
     const svgStyle: CSSProperties = {
@@ -193,7 +179,7 @@ function createConnectionView(onOpen: (connection: CardConnection, x: number, y:
           <path
             d={d}
             fill="none"
-            stroke="#00d5c5"
+            stroke={THEME.line}
             strokeWidth={1.5}
             strokeDasharray="4 4"
             pointerEvents="none"
@@ -217,10 +203,10 @@ function createConnectionView(onOpen: (connection: CardConnection, x: number, y:
         <path
           d={d}
           fill="none"
-          stroke={data.highlighted ? "#b8fff7" : "#00d5c5"}
+          stroke={data.highlighted ? THEME.lineSelected : THEME.line}
           strokeWidth={data.highlighted ? 2.5 : 1.5}
           pointerEvents="none"
-          style={{ filter: "drop-shadow(0 0 2px rgba(0, 213, 197, 0.55))" }}
+          style={{ filter: `drop-shadow(0 0 2px ${THEME.lineGlow})` }}
         />
       </svg>
     );
@@ -339,35 +325,14 @@ export default function ReteDiagram() {
   };
 
   return (
-    <div ref={containerRef} className="h-screen w-screen overflow-hidden" style={DOTS_STYLE}>
+    <div ref={containerRef} className="h-full w-full overflow-hidden" style={DOTS_STYLE}>
       {menu && (
-        <>
-          <button
-            type="button"
-            aria-label="Close edge menu"
-            className="fixed inset-0 z-10 cursor-default border-0 bg-transparent p-0"
-            onClick={closeMenu}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") closeMenu();
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              closeMenu();
-            }}
-          />
-          <div
-            className="fixed z-20 min-w-40 rounded-md border border-zinc-700 bg-zinc-900 py-1 text-sm text-zinc-100 shadow-lg"
-            style={{ left: menu.x, top: menu.y }}
-          >
-            <button
-              type="button"
-              className="block w-full cursor-pointer px-3 py-1.5 text-left hover:bg-zinc-800"
-              onClick={() => deleteEdge(menu.connection)}
-            >
-              Delete Edge
-            </button>
-          </div>
-        </>
+        <EdgeMenu
+          x={menu.x}
+          y={menu.y}
+          onDelete={() => deleteEdge(menu.connection)}
+          onClose={closeMenu}
+        />
       )}
     </div>
   );
