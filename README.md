@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Diagram Tests
 
-## Getting Started
+The same interactive card-and-edge diagram, built five ways so the libraries can be compared side by side. Each implementation has its own route, linked from a shared navigation bar.
 
-First, run the development server:
+Built with Next.js 16, React 19, Tailwind CSS 4, and TypeScript.
+
+## Implementations
+
+| Route         | Library    | Approach                                            |
+| ------------- | ---------- | --------------------------------------------------- |
+| `/`           | D3.js      | SVG, with D3 for zoom, drag, and edge paths         |
+| `/react-flow` | React Flow | React node and edge components                      |
+| `/jointjs`    | JointJS    | SVG model and view, with React cards mounted inside |
+| `/rete`       | Rete.js    | Node editor with the React plugin                   |
+| `/canvas`     | Canvas 2D  | Immediate-mode drawing on a `<canvas>` element      |
+
+The diagram supports dragging cards, connecting and deleting edges, panning, and zooming.
+
+## Getting started
+
+Requirements: Node.js 20 or later and npm.
 
 ```bash
+npm install --legacy-peer-deps
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`--legacy-peer-deps` is required because the Rete.js v2 packages declare peer dependencies that conflict with the current React version.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Open [http://localhost:3000](http://localhost:3000) to view the diagrams.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+| Command         | Description                  |
+| --------------- | ---------------------------- |
+| `npm run dev`   | Start the development server |
+| `npm run build` | Create a production build    |
+| `npm run start` | Serve the production build   |
+| `npm run lint`  | Run ESLint                   |
 
-To learn more about Next.js, take a look at the following resources:
+## Project structure
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```
+app/
+  layout.tsx                          Root layout with the shared navigation
+  page.tsx                            D3 diagram (/)
+  react-flow/ jointjs/ rete/ canvas/  One route per implementation
+  components/
+    layout/DiagramNav.tsx             Navigation between diagrams
+    flow/                             Shared data, geometry, card markup, and edge menu
+    react-flow/ jointjs/ rete/ canvas/  Renderer for each library
+docs/
+  diagram-library-comparison.md       Comparison, ranking, and licenses
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The shared modules in `app/components/flow/` (data, geometry, `FlowCard`, `EdgeMenu`) keep the five renderers identical in content, so the differences come from the libraries.
 
-## Deploy on Vercel
+## Documentation
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- [Diagram library comparison](docs/diagram-library-comparison.md): compares the five implementations, ranks them, summarizes licenses, and gives a recommendation. The recommendation is D3.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Licenses
+
+- D3: ISC
+- React Flow (`@xyflow/react`): MIT
+- JointJS core (`@joint/core`): MPL-2.0
+- Rete.js packages used here: MIT
+- Canvas 2D: browser API, no license
+
+See the [licenses section](docs/diagram-library-comparison.md#licenses) for conditions and details. This is a technical summary, not legal advice.
+
+## Learn more
+
+- [Next.js documentation](https://nextjs.org/docs)
+- [D3.js](https://d3js.org)
+- [React Flow](https://reactflow.dev)
+- [JointJS](https://www.jointjs.com)
+- [Rete.js](https://retejs.org)
